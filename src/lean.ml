@@ -1542,7 +1542,7 @@ and declare_ind { name = n; params; ty; ctors; univs } i =
       in
       let mind =
         let act finite =
-          DeclareInd.declare_mutual_inductive_with_eliminations (entry finite)
+          DeclareInd.declare_mutual_inductive_with_eliminations ~poly:(PolyFlags.of_univ_poly true) (entry finite)
             (* the ubinders API is kind of shit here *)
             (UState.Polymorphic_entry UContext.empty, UnivNames.empty_binders)
             []
