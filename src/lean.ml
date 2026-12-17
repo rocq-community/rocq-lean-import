@@ -217,18 +217,6 @@ let lean_scheme env ~dep mind u s =
     in
     Term.it_mkLambda_or_LetIn (Term.it_mkLambda_or_LetIn body fcs) paramsP
 
-let with_unsafe_univs f () =
-  let flags = Global.typing_flags () in
-  Global.set_typing_flags { flags with check_eliminations = false };
-  try
-    let v = f () in
-    Global.set_typing_flags flags;
-    v
-  with e ->
-    let e = Exninfo.capture e in
-    Global.set_typing_flags flags;
-    Exninfo.iraise e
-
 module N = LeanName
 
 let sort_of_level = function
@@ -531,24 +519,6 @@ let pp_squashy { maybe_prop; always_prop; lean_squashes } =
   ++
   if lean_squashes then str "and is squashed by Lean"
   else str "and is not squashed by Lean"
-
-let coq_squashes graph (entry : Entries.mutual_inductive_entry) =
-  let env = Global.env () in
-  let env = Environ.set_universes graph env in
-  let ind =
-    match entry.mind_entry_inds with [ ind ] -> ind | _ -> assert false
-  in
-  let params = entry.mind_entry_params in
-  let ty = ind.mind_entry_arity in
-  let env_params = Environ.push_rel_context params env in
-  let _, s = Reduction.dest_arity env_params ty in
-  (* TODO merge with uip branch *)
-  if not (Sorts.is_sprop s) then false
-  else
-    match ind.mind_entry_lc with
-    | [] -> false
-    | _ :: _ :: _ -> true
-    | [ c ] -> (match Constr.kind c with Rel _ | App _ -> false | _ -> true)
 
 let with_env_evm rels uconv f x =
   (* In non upfront mode,
@@ -1443,7 +1413,6 @@ and declare_ind { name = n; params; ty; ctors; univs } i =
           uconv ctors
       in
       let cnames, ctys = List.split ctors in
-      let graph = uconv.graph in
       let univs, algs = univ_entry_gen uconv univs in
       let ind_name = name_for n i in
       let record, fields, ctys =
@@ -1537,9 +1506,6 @@ and declare_ind { name = n; params; ty; ctors; univs } i =
         }
       in
       let squashy = N.Map.get n Summary.Ref.(!squash_info) in
-      let coq_squashes =
-        if squashy.maybe_prop then coq_squashes graph (entry Finite) else false
-      in
       let mind =
         let act finite =
           DeclareInd.declare_mutual_inductive_with_eliminations ~poly:(PolyFlags.of_univ_poly true) (entry finite)
@@ -1548,8 +1514,7 @@ and declare_ind { name = n; params; ty; ctors; univs } i =
             []
         in
         let act () = try act BiFinite with e -> act Finite in
-        if squashy.lean_squashes || not coq_squashes then act ()
-        else with_unsafe_univs act ()
+        act ()
       in
       assert (
         squashy.lean_squashes
@@ -1721,30 +1686,18 @@ let squashify { name = n; params; ty; ctors; univs } =
           (Environ.set_universes uconvT.graph (Global.env ()))
       in
       let args, out = Reduction.whd_decompose_prod envT ctorT in
-      let forced =
-        (* NB dest_prod returns [out] in whnf *)
-        let _, outargs = Constr.decompose_app out in
-        Array.fold_left
-          (fun forced arg ->
-            match Constr.kind arg with
-            | Rel i -> Int.Set.add i forced
-            | _ -> forced)
-          Int.Set.empty outargs
-      in
       let sigma = Evd.from_env envT in
       let npars = List.length params in
-      let nargs = List.length args in
       let lean_squashes, _, _ =
         Context.Rel.fold_outside
           (fun d (squashed, i, envT) ->
             let squashed =
               if squashed then true
-              else if Int.Set.mem (nargs - i) forced then false
               else
                 let t = RelDecl.get_type d in
                 if not (Vars.noccurn (npars + i + 1) t) then
                   (* recursive argument *)
-                  false
+                  true
                 else
                   not
                     (EConstr.ESorts.is_sprop sigma
