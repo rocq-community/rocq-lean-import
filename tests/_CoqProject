@@ -3,6 +3,8 @@
 
 -R . Test
 
+-arg -w -arg -default-output-directory
+
 core.v
 init.v
 anomaly_print_projections.v
