@@ -6,7 +6,7 @@ DUMPS := ../dumps
 
 .PHONY: submake
 submake: Makefile.rocq
-	@for f in init stdlib pnni logic quot; do \
+	@for f in init stdlib logic quot; do \
 	  test -f $(DUMPS)/$$f.ndjson || \
 	    ( cd $(DUMPS) && python3 -c "import zipfile; zipfile.ZipFile('$$f.ndjson.zip').extractall('.')" ); \
 	done
